@@ -15,7 +15,24 @@ class CertificateSignerService
 
     public function __construct()
     {
-        $this->privateKeyHex = env('ED25519_PRIVATE_KEY', '');
+        $this->privateKeyHex = (string) config('license.private_key');
+    }
+
+    /**
+     * Sign a stored licence again with a fresh offline lease.
+     */
+    public function lease(array $payload, ?\DateTimeInterface $expiresAt): array
+    {
+        $until = now()->addDays((int) config('license.lease_days'));
+
+        if ($expiresAt && $until->greaterThan($expiresAt)) {
+            $until = \Illuminate\Support\Carbon::instance($expiresAt);
+        }
+
+        $payload['expires_at'] = $expiresAt?->format(DATE_ATOM);
+        $payload['lease_until'] = $until->toIso8601String();
+
+        return $this->signCertificate($payload);
     }
 
     /**
@@ -28,11 +45,12 @@ class CertificateSignerService
     public function signCertificate(array $payload): array
     {
         if (empty($this->privateKeyHex)) {
-            // Generate a temporary one for development if not set
-            $keyPair = sodium_crypto_sign_keypair();
-            $this->privateKeyHex = sodium_bin2hex(sodium_crypto_sign_secretkey($keyPair));
-            Log::warning('CertificateSigner: Using temporary generated private key. Set ED25519_PRIVATE_KEY in .env!');
+            // A temporary key would produce licences no installed app can verify.
+            throw new Exception('ED25519_PRIVATE_KEY is not set.');
         }
+
+        // Signer and apps must encode the same bytes, whatever order the database returns.
+        ksort($payload);
 
         try {
             $privateKey = sodium_hex2bin($this->privateKeyHex);

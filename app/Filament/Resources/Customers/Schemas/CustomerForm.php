@@ -126,6 +126,16 @@ class CustomerForm
                     ->required()
                     ->default('active'),
 
+                TextInput::make('sync_api_key')
+                    ->default(fn () => Str::random(40))
+                    ->helperText('Put the same value in this customer\'s server as DESKTOP_API_KEY.'),
+
+                TextInput::make('sync_api_secret')
+                    ->default(fn () => Str::random(40))
+                    ->password()
+                    ->revealable()
+                    ->helperText('Put the same value in this customer\'s server as DESKTOP_API_SECRET.'),
+
                 Textarea::make('notes')
                     ->columnSpanFull()
                     ->placeholder('Add internal notes here (e.g. clinic location, contract details, etc.)'),
