@@ -31,8 +31,8 @@ class ActivationApiController extends Controller
             return response()->json(['message' => 'Invalid activation code.'], 404);
         }
 
-        if ($serialKey->status !== 'active') {
-            return response()->json(['message' => "Serial key is {$serialKey->status}."], 403);
+        if ($reason = $serialKey->blockedReason()) {
+            return response()->json(['message' => "Serial key is {$reason}."], 403);
         }
 
         // Validate hardware fingerprint match if pre-bound by admin
@@ -48,25 +48,12 @@ class ActivationApiController extends Controller
         if ($existingRequest) {
             if ($existingRequest->status === 'approved') {
                 $certificate = ActivationCertificate::where('activation_request_id', $existingRequest->id)->first();
-                if ($certificate) {
-                    $customer = $serialKey->customer;
+                if ($certificate && $certificate->revoked_at === null) {
+                    // The app polls with request_id to collect the certificate.
                     return response()->json([
                         'status' => 'approved',
                         'message' => 'Device already activated.',
-                        'customer_name' => $customer->name,
-                        'server_url' => $certificate->server_url ?: env('DEFAULT_HMS_SERVER_URL', 'https://hms.seeha.tech'),
-                        'api_url' => $certificate->api_url ?: env('DEFAULT_HMS_API_URL', 'https://hms.seeha.tech/api'),
-                        'sync_credentials' => [
-                            'api_key' => env('DESKTOP_API_KEY', 'hms-sync-2026-secret'),
-                            'api_secret' => env('DESKTOP_API_SECRET', 'super-secret-password-123'),
-                        ],
-                        'certificate' => [
-                            'license_id' => $certificate->license_id,
-                            'customer_id' => $certificate->customer_id,
-                            'device_fingerprint' => $certificate->device_fingerprint,
-                            'payload' => $certificate->certificate_data,
-                            'signature' => $certificate->digital_signature
-                        ]
+                        'request_id' => $existingRequest->request_id,
                     ]);
                 }
             }
@@ -78,6 +65,14 @@ class ActivationApiController extends Controller
                     ? 'Awaiting administrator approval.' 
                     : ($existingRequest->status === 'rejected' ? 'Activation request was rejected.' : 'Activation request was revoked.')
             ]);
+        }
+
+        $devicesInUse = ActivationRequest::where('serial_key_id', $serialKey->id)
+            ->where('status', 'approved')
+            ->count();
+
+        if ($devicesInUse >= max(1, (int) $serialKey->max_activations)) {
+            return response()->json(['message' => 'This code has reached its device limit.'], 403);
         }
 
         // Create pending request
@@ -108,15 +103,23 @@ class ActivationApiController extends Controller
             ->firstOrFail();
 
         if ($activationRequest->status === 'approved') {
+            if ($reason = $activationRequest->serialKey->blockedReason()) {
+                return response()->json(['status' => $reason, 'message' => "Licence is {$reason}."]);
+            }
+
+            $signer = app(\App\Services\CertificateSignerService::class);
             $certificate = ActivationCertificate::where('activation_request_id', $activationRequest->id)->first();
-            
+            $customer = $activationRequest->serialKey->customer;
+
+            if ($certificate && $certificate->revoked_at !== null) {
+                return response()->json(['status' => 'revoked', 'message' => 'License has been revoked.']);
+            }
+
             if (!$certificate) {
                 // Generate and sign certificate
-                $signer = app(\App\Services\CertificateSignerService::class);
-                $customer = $activationRequest->serialKey->customer;
                 $licenseId = Str::uuid()->toString();
 
-                $payload = [
+                $signedData = $signer->lease([
                     'license_id' => $licenseId,
                     'customer_id' => $customer->code,
                     'customer_name' => $customer->name,
@@ -124,11 +127,8 @@ class ActivationApiController extends Controller
                     'device_fingerprint' => $activationRequest->device_fingerprint,
                     'max_devices' => $customer->max_devices,
                     'issued_at' => now()->toIso8601String(),
-                    'expires_at' => $activationRequest->serialKey->expires_at ? $activationRequest->serialKey->expires_at->toIso8601String() : null,
-                    'features' => ['offline_mode', 'sync'], 
-                ];
-
-                $signedData = $signer->signCertificate($payload);
+                    'features' => ['offline_mode', 'sync'],
+                ], $activationRequest->serialKey->expires_at);
 
                 $certificate = ActivationCertificate::create([
                     'activation_request_id' => $activationRequest->id,
@@ -146,20 +146,14 @@ class ActivationApiController extends Controller
 
             return response()->json([
                 'status' => 'approved',
-                'customer_name' => $activationRequest->serialKey->customer->name,
-                'server_url' => $certificate->server_url ?: env('DEFAULT_HMS_SERVER_URL', 'https://hms.seeha.tech'),
-                'api_url' => $certificate->api_url ?: env('DEFAULT_HMS_API_URL', 'https://hms.seeha.tech/api'),
-                'sync_credentials' => [
-                    'api_key' => env('DESKTOP_API_KEY', 'hms-sync-2026-secret'),
-                    'api_secret' => env('DESKTOP_API_SECRET', 'super-secret-password-123'),
-                ],
-                'certificate' => [
-                    'license_id' => $certificate->license_id,
-                    'customer_id' => $certificate->customer_id,
-                    'device_fingerprint' => $certificate->device_fingerprint,
-                    'payload' => $certificate->certificate_data,
-                    'signature' => $certificate->digital_signature
-                ]
+                'customer_name' => $customer->name,
+                'server_url' => $certificate->server_url ?: null,
+                'api_url' => $certificate->api_url ?: null,
+                // Per customer only. There is deliberately no shared fallback.
+                'sync_credentials' => $customer->sync_api_key && $customer->sync_api_secret
+                    ? ['api_key' => $customer->sync_api_key, 'api_secret' => $customer->sync_api_secret]
+                    : null,
+                'certificate' => $this->freshCertificate($certificate, $signer),
             ]);
         }
 
@@ -207,14 +201,30 @@ class ActivationApiController extends Controller
             return response()->json(['status' => 'revoked', 'message' => 'License has been revoked.']);
         }
 
-        if ($certificate->serialKey->status !== 'active') {
-            $this->logValidation($certificate->id, $request, $certificate->serialKey->status);
-            return response()->json(['status' => $certificate->serialKey->status, 'message' => 'Serial key is no longer active.']);
+        if ($reason = $certificate->serialKey->blockedReason()) {
+            $this->logValidation($certificate->id, $request, $reason);
+            return response()->json(['status' => $reason, 'message' => "Licence is {$reason}."]);
         }
 
         $this->logValidation($certificate->id, $request, 'valid');
 
-        return response()->json(['status' => 'active']);
+        return response()->json([
+            'status' => 'active',
+            'certificate' => $this->freshCertificate($certificate, app(\App\Services\CertificateSignerService::class)),
+        ]);
+    }
+
+    private function freshCertificate(ActivationCertificate $certificate, \App\Services\CertificateSignerService $signer): array
+    {
+        $signed = $signer->lease($certificate->certificate_data, $certificate->serialKey->expires_at);
+
+        return [
+            'license_id' => $certificate->license_id,
+            'customer_id' => $certificate->customer_id,
+            'device_fingerprint' => $certificate->device_fingerprint,
+            'payload' => $signed['payload'],
+            'signature' => $signed['signature'],
+        ];
     }
 
     private function logValidation($certId, Request $request, $status)

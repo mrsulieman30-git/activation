@@ -9,11 +9,11 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::prefix('registration')->group(function () {
+Route::prefix('registration')->middleware('throttle:10,1')->group(function () {
     Route::post('/request', [RegistrationApiController::class, 'request']);
 });
 
-Route::prefix('activation')->group(function () {
+Route::prefix('activation')->middleware('throttle:60,1')->group(function () {
     Route::post('/request', [ActivationApiController::class, 'requestActivation']);
     Route::get('/status/{requestId}', [ActivationApiController::class, 'checkStatus']);
     Route::post('/validate', [ActivationApiController::class, 'validateLicense']);
