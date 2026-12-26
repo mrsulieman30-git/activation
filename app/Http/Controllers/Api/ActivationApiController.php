@@ -216,7 +216,9 @@ class ActivationApiController extends Controller
 
     private function freshCertificate(ActivationCertificate $certificate, \App\Services\CertificateSignerService $signer): array
     {
-        $signed = $signer->lease($certificate->certificate_data, $certificate->serialKey->expires_at);
+        // Read the customer's type now, so a change in the panel reaches them at the next check.
+        $plan = \App\Models\Customer::find($certificate->customer_id)?->licensePlan() ?? [];
+        $signed = $signer->lease(array_merge($certificate->certificate_data, $plan), $certificate->serialKey->expires_at);
 
         return [
             'license_id' => $certificate->license_id,

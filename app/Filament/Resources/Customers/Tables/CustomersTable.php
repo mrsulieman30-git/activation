@@ -35,6 +35,11 @@
                  TextColumn::make('max_devices')
                      ->numeric()
                      ->sortable(),
+                 TextColumn::make('edition')
+                     ->label('Type')
+                     ->badge()
+                     ->formatStateUsing(fn (string $state) => config("editions.editions.{$state}", $state))
+                     ->sortable(),
                  TextColumn::make('license_type')
                      ->badge()
                      ->color(fn (string $state): string => match ($state) {

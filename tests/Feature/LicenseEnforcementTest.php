@@ -84,4 +84,20 @@ class LicenseEnforcementTest extends TestCase
         $this->postJson('/api/activation/request', ['serial_key' => $key->key_value, 'device_fingerprint' => 'pc-2'])
             ->assertForbidden();
     }
+
+    public function test_customer_type_travels_inside_the_signed_licence(): void
+    {
+        $key = $this->key(['expires_at' => now()->addYear()]);
+        $key->customer->update(['edition' => 'pharmacy']);
+
+        $activation = $this->activate($key);
+        $this->assertSame('pharmacy', $activation['certificate']['payload']['edition']);
+        $this->assertSame('', $activation['certificate']['payload']['modules']);
+
+        // A change in the panel reaches the installation at its next check.
+        $key->customer->update(['edition' => 'laboratory', 'modules' => ['pharmacy' => 'frozen', 'hr' => null, 'ai' => 'off']]);
+        $this->check($activation)
+            ->assertJsonPath('certificate.payload.edition', 'laboratory')
+            ->assertJsonPath('certificate.payload.modules', 'pharmacy:frozen,ai:off');
+    }
 }
