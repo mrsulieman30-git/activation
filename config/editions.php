@@ -27,6 +27,8 @@ return [
         'patient_portal' => 'Patient portal',
         'whatsapp' => 'WhatsApp',
         'ai' => 'AI assistant',
+        'lab_research' => 'Advanced laboratory research (opt in)',
+        'core_settings' => 'Core settings',
         'analytics' => 'Analytics',
     ],
 ];

@@ -28,6 +28,7 @@ class ApproveActivation extends Command
             return 0;
         }
 
+        throw_if($request->serialKey->blockedReason(), \RuntimeException::class, 'This key is not active.');
         $customer = $request->serialKey->customer;
         
         $licenseId = Str::uuid()->toString();
@@ -45,7 +46,7 @@ class ApproveActivation extends Command
         ];
 
         try {
-            $signedData = $signer->signCertificate($payload);
+            $signedData = $signer->lease(array_merge($payload, $customer->licensePlan()), $request->serialKey->expires_at);
         } catch (\Exception $e) {
             $this->error("Failed to sign certificate: " . $e->getMessage());
             return 1;

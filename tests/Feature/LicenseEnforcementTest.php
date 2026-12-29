@@ -39,6 +39,15 @@ class LicenseEnforcementTest extends TestCase
         return $this->getJson("/api/activation/status/{$id}")->assertOk()->json();
     }
 
+    public function test_offline_period_cannot_extend_beyond_paid_end(): void
+    {
+        $key = $this->key(['expires_at'=>now()->addDays(2)]);
+        $data = $this->activate($key)['certificate']['payload'];
+        $this->assertSame($data['expires_at'], $data['lease_until']);
+        $this->travel(3)->days();
+        $this->assertTrue(now()->greaterThan($data['lease_until']));
+    }
+
     private function check(array $activation): \Illuminate\Testing\TestResponse
     {
         return $this->postJson('/api/activation/validate', [

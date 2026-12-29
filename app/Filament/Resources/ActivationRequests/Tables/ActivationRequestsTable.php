@@ -68,7 +68,8 @@ class ActivationRequestsTable
                     ->visible(fn ($record) => $record->status === 'pending')
                     ->requiresConfirmation()
                     ->action(function ($record) {
-                        $record->update([
+                        throw_if($record->serialKey->blockedReason(), \RuntimeException::class, 'This key is not active.');
+        $record->update([
                             'status' => 'approved',
                             'reviewed_at' => now(),
                             'reviewed_by' => auth()->id(),
@@ -91,7 +92,7 @@ class ActivationRequestsTable
                             'features' => ['offline_mode', 'sync'], 
                         ];
 
-                        $signedData = $signer->signCertificate($payload);
+                        $signedData = $signer->lease(array_merge($payload, $customer->licensePlan()), $record->serialKey->expires_at);
 
                         \App\Models\ActivationCertificate::create([
                             'activation_request_id' => $record->id,
@@ -186,4 +187,3 @@ class ActivationRequestsTable
             ]);
     }
 }
-

@@ -173,13 +173,14 @@ class RegistrationRequestResource extends Resource
                         \Filament\Forms\Components\Select::make('duration')
                             ->label('License Duration')
                             ->options([
+                                'monthly' => 'One calendar month',
                                 '30_days' => '30 Days',
                                 '90_days' => '90 Days',
                                 '180_days' => '180 Days',
                                 '1_year' => '1 Year',
                                 'lifetime' => 'Lifetime (No Expiry)',
                             ])
-                            ->default('1_year')
+                            ->default('monthly')
                             ->required(),
                     ])
                     ->requiresConfirmation()
@@ -205,6 +206,7 @@ class RegistrationRequestResource extends Resource
                             ->join('-');
 
                         $expiresAt = match ($data['duration']) {
+                            'monthly' => now()->addMonthNoOverflow(),
                             '30_days' => now()->addDays(30),
                             '90_days' => now()->addDays(90),
                             '180_days' => now()->addDays(180),
