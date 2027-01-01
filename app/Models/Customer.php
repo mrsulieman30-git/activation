@@ -11,6 +11,8 @@ class Customer extends Model
 
     protected $guarded = [];
 
+    protected $hidden = ['sync_api_key', 'sync_api_secret'];
+
     protected $casts = ['modules' => 'array'];
 
     /** What the signed licence tells the installation to show, freeze or hide. */

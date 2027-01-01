@@ -44,12 +44,13 @@ class CertificateSignerService
      */
     public function signCertificate(array $payload): array
     {
-        if (empty($this->privateKeyHex)) {
+        if ($this->privateKeyHex === '' || ! ctype_xdigit($this->privateKeyHex) || strlen($this->privateKeyHex) !== 128) {
             // A temporary key would produce licences no installed app can verify.
             throw new Exception('ED25519_PRIVATE_KEY is not set.');
         }
 
         // Signer and apps must encode the same bytes, whatever order the database returns.
+        // HMS sorts only the top level, so nested lists must keep their order.
         ksort($payload);
 
         try {

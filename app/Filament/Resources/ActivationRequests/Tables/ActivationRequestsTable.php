@@ -2,12 +2,14 @@
 
 namespace App\Filament\Resources\ActivationRequests\Tables;
 
+use App\Exceptions\LicenseException;
+use App\Services\LicenseService;
 use Filament\Actions;
+use Filament\Notifications\Notification;
 use Filament\Tables;
 use Filament\Forms;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
-use Illuminate\Support\Str;
 
 class ActivationRequestsTable
 {
@@ -68,44 +70,11 @@ class ActivationRequestsTable
                     ->visible(fn ($record) => $record->status === 'pending')
                     ->requiresConfirmation()
                     ->action(function ($record) {
-                        throw_if($record->serialKey->blockedReason(), \RuntimeException::class, 'This key is not active.');
-        $record->update([
-                            'status' => 'approved',
-                            'reviewed_at' => now(),
-                            'reviewed_by' => auth()->id(),
-                        ]);
-
-                        // Generate and sign certificate
-                        $signer = app(\App\Services\CertificateSignerService::class);
-                        $customer = $record->serialKey->customer;
-                        $licenseId = Str::uuid()->toString();
-
-                        $payload = [
-                            'license_id' => $licenseId,
-                            'customer_id' => $customer->code,
-                            'customer_name' => $customer->name,
-                            'license_type' => $customer->license_type,
-                            'device_fingerprint' => $record->device_fingerprint,
-                            'max_devices' => $customer->max_devices,
-                            'issued_at' => now()->toIso8601String(),
-                            'expires_at' => $record->serialKey->expires_at ? $record->serialKey->expires_at->toIso8601String() : null,
-                            'features' => ['offline_mode', 'sync'], 
-                        ];
-
-                        $signedData = $signer->lease(array_merge($payload, $customer->licensePlan()), $record->serialKey->expires_at);
-
-                        \App\Models\ActivationCertificate::create([
-                            'activation_request_id' => $record->id,
-                            'serial_key_id' => $record->serial_key_id,
-                            'customer_id' => $customer->id,
-                            'device_fingerprint' => $record->device_fingerprint,
-                            'license_id' => $licenseId,
-                            'server_url' => $customer->hms_server_url ?? '',
-                            'api_url' => $customer->hms_api_url ?? '',
-                            'certificate_data' => $signedData['payload'],
-                            'digital_signature' => $signedData['signature'],
-                            'issued_at' => now()
-                        ]);
+                        try {
+                            app(LicenseService::class)->approve($record, auth()->id());
+                        } catch (LicenseException $e) {
+                            Notification::make()->danger()->title($e->getMessage())->send();
+                        }
                     }),
 
                 Actions\Action::make('reject')
@@ -162,17 +131,10 @@ class ActivationRequestsTable
                     ->requiresConfirmation()
                     ->modalDescription('This will re-activate this device. The desktop app will regain access on its next heartbeat check.')
                     ->action(function ($record) {
-                        $record->update([
-                            'status' => 'approved',
-                            'rejection_reason' => null,
-                            'reviewed_at' => now(),
-                            'reviewed_by' => auth()->id(),
-                        ]);
-
-                        // Un-revoke the certificate if it exists
-                        $certificate = \App\Models\ActivationCertificate::where('activation_request_id', $record->id)->first();
-                        if ($certificate) {
-                            $certificate->update(['revoked_at' => null]);
+                        try {
+                            app(LicenseService::class)->reactivate($record, auth()->id());
+                        } catch (LicenseException $e) {
+                            Notification::make()->danger()->title($e->getMessage())->send();
                         }
                     }),
 
