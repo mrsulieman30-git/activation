@@ -15,11 +15,20 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // Create admin user
+        if (app()->isProduction()) {
+            $this->command->error('Demo seeding is disabled in production.');
+            return;
+        }
+
+        // Create admin user. The password is random and printed once; it is never a known default.
+        $password = Str::password(24);
+        $this->command->warn("Admin password: {$password}");
+
         User::create([
             'name' => 'Admin',
             'email' => 'admin@seeha.tech',
-            'password' => bcrypt('password'),
+            'password' => $password,
+            'role' => 'admin',
         ]);
 
         // Create sample customers

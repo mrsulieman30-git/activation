@@ -34,7 +34,10 @@ class SerialKeysRelationManager extends RelationManager
                     ->default(1)
                     ->required(),
                 Forms\Components\DateTimePicker::make('expires_at')
-                    ->default(now()->addYear()),
+                    ->label('Paid through')
+                    ->helperText('Set the last paid date and time. A disconnected device can use its existing lease until it expires.')
+                    ->default(fn () => now()->addMonthNoOverflow())
+                    ->required(),
                 Forms\Components\Select::make('status')
                     ->options([
                         'active' => 'Active',
@@ -70,7 +73,7 @@ class SerialKeysRelationManager extends RelationManager
                 Tables\Columns\TextColumn::make('max_activations')
                     ->label('Max Activations'),
                 Tables\Columns\TextColumn::make('expires_at')
-                    ->dateTime(),
+                    ->label('Paid through')->dateTime()->sortable(),
             ])
             ->filters([
                 //

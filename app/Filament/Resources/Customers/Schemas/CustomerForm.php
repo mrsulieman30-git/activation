@@ -6,6 +6,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
 use Filament\Forms\Components\Hidden;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Str;
@@ -106,6 +107,23 @@ class CustomerForm
                     ->default(1)
                     ->helperText('Maximum number of active terminals allowed under this customer\'s account.'),
 
+                Select::make('edition')
+                    ->label('Customer type')
+                    ->options(config('editions.editions'))
+                    ->required()
+                    ->default('hospital')
+                    ->helperText('Sets which features the customer sees. Takes effect at their next licence check.'),
+
+                Section::make('Change single features (optional)')
+                    ->description('Leave empty to follow the customer type.')
+                    ->collapsed()
+                    ->columns(2)
+                    ->columnSpanFull()
+                    ->schema(collect(config('editions.modules'))->map(fn ($label, $key) => Select::make("modules.{$key}")
+                        ->label($label)
+                        ->placeholder('As customer type')
+                        ->options(['on' => 'On', 'frozen' => 'View only', 'off' => 'Hidden']))->values()->all()),
+
                 Select::make('license_type')
                     ->options([
                         'single' => 'Single Terminal',
@@ -125,6 +143,16 @@ class CustomerForm
                     ])
                     ->required()
                     ->default('active'),
+
+                TextInput::make('sync_api_key')
+                    ->default(fn () => Str::random(40))
+                    ->helperText('Put the same value in this customer\'s server as DESKTOP_API_KEY.'),
+
+                TextInput::make('sync_api_secret')
+                    ->default(fn () => Str::random(40))
+                    ->password()
+                    ->revealable()
+                    ->helperText('Put the same value in this customer\'s server as DESKTOP_API_SECRET.'),
 
                 Textarea::make('notes')
                     ->columnSpanFull()

@@ -37,7 +37,8 @@ class ActivationRequestForm
                         'rejected' => 'Rejected',
                         'revoked' => 'Revoked',
                     ])
-                    ->required()
+                    ->disabled()
+                    ->dehydrated(false)
                     ->default('pending'),
                 DateTimePicker::make('reviewed_at')
                     ->disabled(),

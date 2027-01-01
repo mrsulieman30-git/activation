@@ -26,6 +26,27 @@ class SerialKey extends Model
         });
     }
 
+    /**
+     * Why this key may not be used right now, or null when it may.
+     */
+    public function blockedReason(): ?string
+    {
+        if ($this->status !== 'active') {
+            return $this->status;
+        }
+
+        if ($this->expires_at && $this->expires_at->isPast()) {
+            return 'expired';
+        }
+
+        // Customer is suspended or terminated (cancelled).
+        if ($this->customer && $this->customer->status && $this->customer->status !== 'active') {
+            return 'suspended';
+        }
+
+        return null;
+    }
+
     public function customer()
     {
         return $this->belongsTo(Customer::class);

@@ -25,6 +25,7 @@ class CustomerInfolist
                     ->placeholder('-'),
                 TextEntry::make('max_devices')
                     ->numeric(),
+                TextEntry::make('edition')->label('Customer type'),
                 TextEntry::make('license_type'),
                 TextEntry::make('status'),
                 TextEntry::make('notes')
